@@ -44,6 +44,7 @@
   .back { background:none; border:0; color:var(--acc); font-weight:700; padding:6px 0; }
   table { width:100%; border-collapse:collapse; font-size:14px; }
   td, th { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .qr #bk, .qr #bk2 { display:none; }
   .hint { color:var(--mute); font-size:12.5px; margin-top:6px; }
   footer { text-align:center; color:var(--mute); font-size:12px; margin-top:22px; }
 </style>
@@ -68,6 +69,8 @@ const params = new URLSearchParams(location.search);
 let DATA = { jadwal: [], eval: { program: [], pengajar: [] }, updated_at: '' };
 let jadwalId = params.get('j') || '';
 let mode = params.get('m') || 'home';
+// dibuka dari QR: hanya tampilkan isi QR tersebut, tanpa menu lain
+if (['absen', 'feedback', 'pre', 'post'].includes(mode)) document.body.classList.add('qr');
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const cur = () => DATA.jadwal.find(j => j.id === String(jadwalId));
@@ -90,23 +93,15 @@ const msg = (kls, t) => `<div class="msg ${kls}">${esc(t)}</div>`;
 
 /* ───────── layar ───────── */
 function render() {
-  if (!DATA.jadwal.length && mode !== 'agenda') { app.innerHTML = `<div class="card">Belum ada pelatihan yang dipublikasikan.${menuAgendaBtn()}</div>`; bindAgendaBtn(); return; }
+  if (!DATA.jadwal.length && mode !== 'agenda') { app.innerHTML = `<div class="card">${jadwalId ? 'Pelatihan pada QR ini tidak ditemukan.' : 'Silakan scan QR pelatihan Anda.'}${jadwalId ? '' : menuAgendaBtn()}</div>`; bindAgendaBtn(); return; }
   if (mode === 'agenda') return renderAgenda();
-  if (!cur()) return renderPilih();
   if (mode === 'absen') return renderAbsen();
   if (mode === 'feedback') return renderFeedback();
+  if (mode === 'pre' || mode === 'post') return renderUjian(mode.toUpperCase());
   return renderHome();
 }
 function menuAgendaBtn() { return `<button class="btn sec" id="btnAg">Cek Agenda Training Saya</button>`; }
 function bindAgendaBtn() { const b = document.getElementById('btnAg'); if (b) b.onclick = () => go('agenda'); }
-
-function renderPilih() {
-  app.innerHTML = `<div class="card"><label for="selJ">Pilih pelatihan</label>
-    <select id="selJ"><option value="">-- Pilih --</option>${DATA.jadwal.map(j => `<option value="${esc(j.id)}">${esc(j.tanggal)} - ${esc(j.judul)}</option>`).join('')}</select>
-    <button class="btn" id="btnPilih">Lanjut</button>${menuAgendaBtn()}</div>`;
-  document.getElementById('btnPilih').onclick = () => { const v = document.getElementById('selJ').value; if (v) go('home', v); };
-  bindAgendaBtn();
-}
 
 function renderHome() {
   const j = cur();
@@ -115,17 +110,73 @@ function renderHome() {
     <div class="tiles">
       <a class="tile ${j.absen_open ? '' : 'off'}" href="#" data-m="absen">Absen<small>${j.absen_open ? 'Tanda tangan' : 'Belum dibuka'}</small></a>
       <a class="tile ${j.feedback_open ? '' : 'off'}" href="#" data-m="feedback">Feedback<small>${j.feedback_open ? 'Nilai pelatihan' : 'Ditutup'}</small></a>
-      <a class="tile ${j.link_pre ? '' : 'off'}" href="${esc(j.link_pre || '#')}" target="_blank" rel="noopener">Pre Test<small>${j.link_pre ? 'Buka Google Form' : 'Belum tersedia'}</small></a>
-      <a class="tile ${j.link_post ? '' : 'off'}" href="${esc(j.link_post || '#')}" target="_blank" rel="noopener">Post Test<small>${j.link_post ? 'Buka Google Form' : 'Belum tersedia'}</small></a>
+      ${j.online ? `
+      <a class="tile ${j.pre_open ? '' : 'off'}" href="#" data-m="pre">Pre Test<small>${j.pre_open ? 'Kerjakan soal' : 'Ditutup'}</small></a>
+      <a class="tile ${j.post_open ? '' : 'off'}" href="#" data-m="post">Post Test<small>${j.post_open ? 'Kerjakan soal' : 'Ditutup'}</small></a>` : ''}
     </div>
-    ${menuAgendaBtn()}
-    <button class="back" id="btnGanti">Ganti pelatihan</button></div>`;
+    </div>`;
   app.querySelectorAll('[data-m]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.m); });
-  document.getElementById('btnGanti').onclick = () => { jadwalId = ''; go('home', ''); };
-  bindAgendaBtn();
 }
 
 /* ───────── absen + tanda tangan ───────── */
+function pasangTtd() {
+  const cv = document.getElementById('pad'), ctx = cv.getContext('2d');
+  let drawing = false, dirty = false;
+  const bersih = () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 300, 160); dirty = false; };
+  bersih();
+  ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.strokeStyle = '#1a1a1a';
+  const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * 300 / r.width, (e.clientY - r.top) * 160 / r.height]; };
+  cv.addEventListener('pointerdown', e => { drawing = true; const [x, y] = pos(e); ctx.beginPath(); ctx.moveTo(x, y); e.preventDefault(); });
+  cv.addEventListener('pointermove', e => { if (!drawing) return; const [x, y] = pos(e); ctx.lineTo(x, y); ctx.stroke(); dirty = true; e.preventDefault(); });
+  window.addEventListener('pointerup', () => { drawing = false; });
+  document.getElementById('clr').onclick = bersih;
+  return { terisi: () => dirty, png: () => cv.toDataURL('image/png') };
+}
+
+/* ───────── pre / post test ───────── */
+function renderUjian(jenis) {
+  const j = cur(), judul = jenis === 'PRE' ? 'Pre Test' : 'Post Test';
+  document.getElementById('sub').textContent = judul + ' - ' + j.judul;
+  if (!j.online || !(jenis === 'PRE' ? j.pre_open : j.post_open)) { app.innerHTML = `<div class="card">${msg('info', judul + ' belum dibuka atau sudah ditutup.')}<button class="back" id="bk">Kembali</button></div>`; document.getElementById('bk').onclick = () => go('home'); return; }
+  app.innerHTML = `<div class="card"><button class="back" id="bk">&larr; Kembali</button>
+    <label for="nrp">NRP (boleh dikosongkan)</label><input id="nrp" type="tel" inputmode="numeric" autocomplete="off">
+    <label for="nama">Nama Lengkap</label><input id="nama" type="text" autocomplete="name">
+    <label for="unit">Unit</label><input id="unit" type="text">
+    <label>Tanda Tangan</label><canvas id="pad" width="300" height="160"></canvas>
+    <button class="btn sec" id="clr" style="margin-top:8px">Hapus tanda tangan</button>
+    <button class="btn" id="mulai">MULAI ${judul.toUpperCase()}</button><div id="soal"></div><div id="out"></div></div>`;
+  document.getElementById('bk').onclick = () => go('home');
+  const ttd = pasangTtd(), $ = id => document.getElementById(id), out = $('out');
+  const gagal = 'Koneksi bermasalah. Periksa internet Anda lalu coba lagi.';
+  $('mulai').onclick = async () => {
+    const data = { jadwal_id: String(jadwalId), jenis, nrp: $('nrp').value.trim(), nama: $('nama').value.trim(), unit: $('unit').value.trim() };
+    if (!data.nama || !data.unit) { out.innerHTML = msg('err', 'Nama dan Unit wajib diisi.'); return; }
+    if (!ttd.terisi()) { out.innerHTML = msg('err', 'Mohon bubuhkan tanda tangan terlebih dahulu.'); return; }
+    $('mulai').disabled = true; out.innerHTML = msg('info', 'Memuat soal…');
+    try {
+      const r = await apiPost({ action: 'soal', ...data });
+      if (!r.ok) { out.innerHTML = msg('err', r.error || 'Gagal memuat soal.'); $('mulai').disabled = false; return; }
+      ['nrp', 'nama', 'unit'].forEach(id => $(id).readOnly = true);
+      $('mulai').remove(); out.innerHTML = '';
+      $('soal').innerHTML = r.soal.map((s, i) => `<div class="q">${i + 1}. ${esc(s.pertanyaan)}</div>` +
+        ['A', 'B', 'C', 'D'].map(k => `<label style="font-weight:400;display:flex;gap:8px;align-items:flex-start;margin:8px 0"><input type="radio" name="s${esc(s.id)}" value="${k}"><span>${k}. ${esc(s.opsi[k])}</span></label>`).join('')).join('') +
+        `<button class="btn" id="send">KIRIM JAWABAN</button>`;
+      $('send').onclick = async () => {
+        const jawaban = {};
+        r.soal.forEach(s => { const c = document.querySelector(`input[name="s${s.id}"]:checked`); if (c) jawaban[s.id] = c.value; });
+        if (Object.keys(jawaban).length < r.soal.length) { out.innerHTML = msg('err', 'Mohon jawab semua soal terlebih dahulu.'); return; }
+        $('send').disabled = true; out.innerHTML = msg('info', 'Mengirim…');
+        try {
+          const h = await apiPost({ action: 'ujian', ...data, jawaban, ttd_png: ttd.png() });
+          if (!h.ok) { out.innerHTML = msg('err', h.error || 'Gagal mengirim.'); $('send').disabled = false; return; }
+          app.innerHTML = `<div class="card">${msg(h.status === 'TIDAK LULUS' ? 'err' : 'ok', judul + ' selesai. Nilai Anda: ' + h.skor + (h.status ? ' (' + h.status + ')' : ''))}<button class="btn" id="bk2">Kembali ke menu</button></div>`;
+          document.getElementById('bk2').onclick = () => go('home');
+        } catch (e) { out.innerHTML = msg('err', gagal); $('send').disabled = false; }
+      };
+    } catch (e) { out.innerHTML = msg('err', gagal); $('mulai').disabled = false; }
+  };
+}
+
 function renderAbsen() {
   const j = cur();
   document.getElementById('sub').textContent = 'Absensi - ' + j.judul;
@@ -139,24 +190,15 @@ function renderAbsen() {
     <div class="hint">Jika terpotong, putar HP ke mode landscape.</div>
     <button class="btn" id="send">KIRIM ABSEN</button><div id="out"></div></div>`;
   document.getElementById('bk').onclick = () => go('home');
-  const cv = document.getElementById('pad'), ctx = cv.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 300, 160);
-  ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.strokeStyle = '#1a1a1a';
-  let drawing = false, dirty = false;
-  const pos = e => { const r = cv.getBoundingClientRect(); const t = e.touches ? e.touches[0] : e; return [(t.clientX - r.left) * 300 / r.width, (t.clientY - r.top) * 160 / r.height]; };
-  const start = e => { drawing = true; const [x, y] = pos(e); ctx.beginPath(); ctx.moveTo(x, y); e.preventDefault(); };
-  const move = e => { if (!drawing) return; const [x, y] = pos(e); ctx.lineTo(x, y); ctx.stroke(); dirty = true; e.preventDefault(); };
-  const end = () => { drawing = false; };
-  cv.addEventListener('pointerdown', start); cv.addEventListener('pointermove', move); window.addEventListener('pointerup', end);
-  document.getElementById('clr').onclick = () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 300, 160); dirty = false; };
+  const ttd = pasangTtd();
   document.getElementById('send').onclick = async () => {
     const out = document.getElementById('out'), btn = document.getElementById('send');
     const nrp = document.getElementById('nrp').value.trim(), nama = document.getElementById('nama').value.trim(), unit = document.getElementById('unit').value.trim();
     if (!nrp || !nama || !unit) { out.innerHTML = msg('err', 'NRP, Nama, dan Unit wajib diisi.'); return; }
-    if (!dirty) { out.innerHTML = msg('err', 'Mohon bubuhkan tanda tangan terlebih dahulu.'); return; }
+    if (!ttd.terisi()) { out.innerHTML = msg('err', 'Mohon bubuhkan tanda tangan terlebih dahulu.'); return; }
     btn.disabled = true; out.innerHTML = msg('info', 'Mengirim…');
     try {
-      const r = await apiPost({ action: 'absen', jadwal_id: String(jadwalId), nrp, nama, unit, ttd_png: cv.toDataURL('image/png') });
+      const r = await apiPost({ action: 'absen', jadwal_id: String(jadwalId), nrp, nama, unit, ttd_png: ttd.png() });
       if (r.ok) { app.innerHTML = `<div class="card">${msg('ok', 'Absen berhasil dikirim. Terima kasih, ' + nama + '!')}<button class="btn" id="bk2">Kembali ke menu</button></div>`; document.getElementById('bk2').onclick = () => go('home'); }
       else { out.innerHTML = msg('err', r.error || 'Gagal mengirim.'); btn.disabled = false; }
     } catch (e) { out.innerHTML = msg('err', 'Koneksi bermasalah. Periksa internet Anda lalu coba lagi.'); btn.disabled = false; }
@@ -230,10 +272,9 @@ function renderAgenda() {
 (async function init() {
   if (API_URL.indexOf('GANTI_DENGAN') === 0) { app.innerHTML = `<div class="card">${msg('err', 'Halaman belum dikonfigurasi: isi API_URL di index.html.')}</div>`; return; }
   try {
-    const r = await apiGet({ action: 'jadwal' });
+    const r = await apiGet({ action: 'jadwal', j: jadwalId });
     if (!r.ok) throw new Error(r.error);
     DATA = r;
-    if (!jadwalId && DATA.jadwal.length === 1) jadwalId = DATA.jadwal[0].id;
     render();
   } catch (e) { app.innerHTML = `<div class="card">${msg('err', 'Tidak dapat memuat data. Periksa koneksi internet Anda lalu muat ulang halaman.')}</div>`; }
 })();
