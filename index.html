@@ -66,7 +66,7 @@
 
 <script>
 /* ═══════ PENGATURAN: ganti dengan URL Web App Apps Script Anda (yang berakhiran /exec) ═══════ */
-const API_URL = "https://script.google.com/macros/s/AKfycbw1O4lpPL2sAu7MEZqGG5-VtKnepdgC_Ji8TiGKmxK3FU7g_lnYC_Ni5ndDl0VTFgszDA/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbz2f9kx1lCcaxwugJuzexxm86fXQpVpE0ntxeRe4ZiebWo6finSc6qpzqzfQ3qc4eK2Pw/exec";
 
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
@@ -177,13 +177,14 @@ function renderUjian(jenis) {
     };
   };
 
-  const proses = t => {
+  const proses = (t, r = DATA) => {
     if (t && t.soal) return tampil(t.soal);
-    kotak.innerHTML = msg('err', (t && t.error) || 'Soal tidak terkirim. Perbarui Apps Script ke versi terbaru.');
+    kotak.innerHTML = msg('err', (t && t.error) || (r.versi === 'v6' ? 'Soal tidak terkirim. Muat ulang halaman.'
+      : r.error || `Soal tidak terkirim. Apps Script yang aktif versi ${r.versi || 'lama'}, seharusnya v6 (Deploy > Manage deployments > New version).`));
   };
   // soal biasanya sudah ikut terkirim saat halaman dibuka; ambil lagi hanya jika masuk dari menu
   if (DATA.soal_tes && DATA.soal_tes.jenis === jenis) return proses(DATA.soal_tes);
-  apiGet(paramJadwal()).then(r => { DATA.soal_tes = r.soal_tes; if (kotak.isConnected) proses(r.soal_tes); })
+  apiGet(paramJadwal()).then(r => { DATA.soal_tes = r.soal_tes; if (kotak.isConnected) proses(r.soal_tes, r); })
     .catch(() => { kotak.innerHTML = msg('err', gagal); });
 }
 
