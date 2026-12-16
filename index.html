@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Training Peserta - RSPI Bintaro Jaya</title>
+<meta name="theme-color" content="#00433d">
+<style>
+  :root { --acc:#00433d; --acc2:#0d5c54; --bg:#f1f8f5; --card:#ffffff; --ink:#111827; --mute:#6b7280; --line:#dfe7e4; --bad:#b3261e; --ok:#0f7a3d; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0e1a17; --card:#16251f; --ink:#e7eeec; --mute:#93a29d; --line:#27403a; --acc:#4fbfae; --acc2:#2f9a8b; --bad:#ff8a80; --ok:#6fdc9b; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding-bottom:env(safe-area-inset-bottom,0); }
+  .wrap { max-width:480px; margin:0 auto; padding:18px 16px 40px; }
+  header { text-align:center; padding:10px 0 14px; }
+  header .cross { width:46px; height:46px; margin:0 auto 8px; background:var(--acc); border-radius:12px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:28px; font-weight:800; }
+  header h1 { font-size:20px; margin:0; letter-spacing:.01em; }
+  header p { margin:2px 0 0; color:var(--mute); font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px; box-shadow:0 2px 10px rgba(0,0,0,.05); }
+  label { display:block; font-weight:600; font-size:14px; margin:12px 0 5px; }
+  input[type=text], input[type=tel], select { width:100%; padding:12px; font-size:16px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); }
+  input:focus, select:focus { outline:2px solid var(--acc2); border-color:transparent; }
+  button { font:inherit; cursor:pointer; }
+  .btn { width:100%; min-height:48px; border:0; border-radius:12px; background:var(--acc); color:#fff; font-weight:700; margin-top:14px; }
+  .btn.sec { background:transparent; color:var(--acc); border:1.5px solid var(--acc); }
+  .btn[disabled] { opacity:.55; }
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 10px; text-align:center; font-weight:700; color:var(--ink); text-decoration:none; display:block; }
+  .tile small { display:block; font-weight:500; color:var(--mute); margin-top:3px; }
+  .tile.off { opacity:.5; pointer-events:none; }
+  .msg { padding:12px 14px; border-radius:10px; font-size:14px; margin-top:12px; }
+  .msg.ok { background:rgba(15,122,61,.12); color:var(--ok); }
+  .msg.err { background:rgba(179,38,30,.12); color:var(--bad); }
+  .msg.info { background:rgba(0,67,61,.08); color:var(--ink); }
+  canvas { width:100%; height:auto; aspect-ratio:300/160; background:#fff; border:1px dashed #9aa8a4; border-radius:10px; touch-action:none; display:block; }
+  .scale { display:flex; gap:6px; flex-wrap:wrap; }
+  .scale label { margin:0; flex:1 1 15%; min-width:48px; }
+  .scale input { position:absolute; opacity:0; }
+  .scale span { display:block; text-align:center; padding:10px 0; border:1px solid var(--line); border-radius:10px; font-weight:700; }
+  .scale input:checked + span { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .q { font-size:14px; margin:14px 0 6px; font-weight:600; }
+  .trainer { font-weight:800; margin-top:18px; color:var(--acc); }
+  .back { background:none; border:0; color:var(--acc); font-weight:700; padding:6px 0; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .hint { color:var(--mute); font-size:12.5px; margin-top:6px; }
+  footer { text-align:center; color:var(--mute); font-size:12px; margin-top:22px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="cross">+</div>
+    <h1>Training RSPI Bintaro Jaya</h1>
+    <p id="sub">Halaman peserta pelatihan</p>
+  </header>
+  <div id="app"><div class="card">Memuat data pelatihan…</div></div>
+  <footer>© 2026 RSPI Bintaro Jaya</footer>
+</div>
+
+<script>
+/* ═══════ PENGATURAN: ganti dengan URL Web App Apps Script Anda (yang berakhiran /exec) ═══════ */
+const API_URL = "GANTI_DENGAN_URL_APPS_SCRIPT_/exec";
+
+const app = document.getElementById('app');
+const params = new URLSearchParams(location.search);
+let DATA = { jadwal: [], eval: { program: [], pengajar: [] }, updated_at: '' };
+let jadwalId = params.get('j') || '';
+let mode = params.get('m') || 'home';
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const cur = () => DATA.jadwal.find(j => j.id === String(jadwalId));
+function go(m, j) {
+  mode = m; if (j !== undefined) jadwalId = j;
+  const u = new URL(location.href); u.searchParams.set('m', m);
+  if (jadwalId) u.searchParams.set('j', jadwalId); else u.searchParams.delete('j');
+  history.replaceState(null, '', u); render(); window.scrollTo(0, 0);
+}
+async function apiGet(q) {
+  const r = await fetch(API_URL + '?' + new URLSearchParams(q));
+  return r.json();
+}
+async function apiPost(payload) {
+  // text/plain agar tidak memicu preflight CORS pada Apps Script
+  const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+  return r.json();
+}
+const msg = (kls, t) => `<div class="msg ${kls}">${esc(t)}</div>`;
+
+/* ───────── layar ───────── */
+function render() {
+  if (!DATA.jadwal.length && mode !== 'agenda') { app.innerHTML = `<div class="card">Belum ada pelatihan yang dipublikasikan.${menuAgendaBtn()}</div>`; bindAgendaBtn(); return; }
+  if (mode === 'agenda') return renderAgenda();
+  if (!cur()) return renderPilih();
+  if (mode === 'absen') return renderAbsen();
+  if (mode === 'feedback') return renderFeedback();
+  return renderHome();
+}
+function menuAgendaBtn() { return `<button class="btn sec" id="btnAg">Cek Agenda Training Saya</button>`; }
+function bindAgendaBtn() { const b = document.getElementById('btnAg'); if (b) b.onclick = () => go('agenda'); }
+
+function renderPilih() {
+  app.innerHTML = `<div class="card"><label for="selJ">Pilih pelatihan</label>
+    <select id="selJ"><option value="">-- Pilih --</option>${DATA.jadwal.map(j => `<option value="${esc(j.id)}">${esc(j.tanggal)} - ${esc(j.judul)}</option>`).join('')}</select>
+    <button class="btn" id="btnPilih">Lanjut</button>${menuAgendaBtn()}</div>`;
+  document.getElementById('btnPilih').onclick = () => { const v = document.getElementById('selJ').value; if (v) go('home', v); };
+  bindAgendaBtn();
+}
+
+function renderHome() {
+  const j = cur();
+  document.getElementById('sub').textContent = j.judul;
+  app.innerHTML = `<div class="card"><b>${esc(j.judul)}</b><div class="hint">${esc(j.tanggal)} • ${esc(j.waktu || '')} • ${esc(j.tempat || '')}</div>
+    <div class="tiles">
+      <a class="tile ${j.absen_open ? '' : 'off'}" href="#" data-m="absen">Absen<small>${j.absen_open ? 'Tanda tangan' : 'Belum dibuka'}</small></a>
+      <a class="tile ${j.feedback_open ? '' : 'off'}" href="#" data-m="feedback">Feedback<small>${j.feedback_open ? 'Nilai pelatihan' : 'Ditutup'}</small></a>
+      <a class="tile ${j.link_pre ? '' : 'off'}" href="${esc(j.link_pre || '#')}" target="_blank" rel="noopener">Pre Test<small>${j.link_pre ? 'Buka Google Form' : 'Belum tersedia'}</small></a>
+      <a class="tile ${j.link_post ? '' : 'off'}" href="${esc(j.link_post || '#')}" target="_blank" rel="noopener">Post Test<small>${j.link_post ? 'Buka Google Form' : 'Belum tersedia'}</small></a>
+    </div>
+    ${menuAgendaBtn()}
+    <button class="back" id="btnGanti">Ganti pelatihan</button></div>`;
+  app.querySelectorAll('[data-m]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.m); });
+  document.getElementById('btnGanti').onclick = () => { jadwalId = ''; go('home', ''); };
+  bindAgendaBtn();
+}
+
+/* ───────── absen + tanda tangan ───────── */
+function renderAbsen() {
+  const j = cur();
+  document.getElementById('sub').textContent = 'Absensi - ' + j.judul;
+  if (!j.absen_open) { app.innerHTML = `<div class="card">${msg('info', 'Absensi pelatihan ini belum dibuka atau sudah ditutup.')}<button class="back" id="bk">Kembali</button></div>`; document.getElementById('bk').onclick = () => go('home'); return; }
+  app.innerHTML = `<div class="card"><button class="back" id="bk">&larr; Kembali</button>
+    <label for="nrp">NRP</label><input id="nrp" type="tel" inputmode="numeric" autocomplete="off" placeholder="Contoh: 3160005">
+    <label for="nama">Nama Lengkap</label><input id="nama" type="text" autocomplete="name">
+    <label for="unit">Unit</label><input id="unit" type="text" placeholder="Contoh: Ward 6">
+    <label>Tanda Tangan</label><canvas id="pad" width="300" height="160"></canvas>
+    <button class="btn sec" id="clr" style="margin-top:8px">Hapus tanda tangan</button>
+    <div class="hint">Jika terpotong, putar HP ke mode landscape.</div>
+    <button class="btn" id="send">KIRIM ABSEN</button><div id="out"></div></div>`;
+  document.getElementById('bk').onclick = () => go('home');
+  const cv = document.getElementById('pad'), ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 300, 160);
+  ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.strokeStyle = '#1a1a1a';
+  let drawing = false, dirty = false;
+  const pos = e => { const r = cv.getBoundingClientRect(); const t = e.touches ? e.touches[0] : e; return [(t.clientX - r.left) * 300 / r.width, (t.clientY - r.top) * 160 / r.height]; };
+  const start = e => { drawing = true; const [x, y] = pos(e); ctx.beginPath(); ctx.moveTo(x, y); e.preventDefault(); };
+  const move = e => { if (!drawing) return; const [x, y] = pos(e); ctx.lineTo(x, y); ctx.stroke(); dirty = true; e.preventDefault(); };
+  const end = () => { drawing = false; };
+  cv.addEventListener('pointerdown', start); cv.addEventListener('pointermove', move); window.addEventListener('pointerup', end);
+  document.getElementById('clr').onclick = () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 300, 160); dirty = false; };
+  document.getElementById('send').onclick = async () => {
+    const out = document.getElementById('out'), btn = document.getElementById('send');
+    const nrp = document.getElementById('nrp').value.trim(), nama = document.getElementById('nama').value.trim(), unit = document.getElementById('unit').value.trim();
+    if (!nrp || !nama || !unit) { out.innerHTML = msg('err', 'NRP, Nama, dan Unit wajib diisi.'); return; }
+    if (!dirty) { out.innerHTML = msg('err', 'Mohon bubuhkan tanda tangan terlebih dahulu.'); return; }
+    btn.disabled = true; out.innerHTML = msg('info', 'Mengirim…');
+    try {
+      const r = await apiPost({ action: 'absen', jadwal_id: String(jadwalId), nrp, nama, unit, ttd_png: cv.toDataURL('image/png') });
+      if (r.ok) { app.innerHTML = `<div class="card">${msg('ok', 'Absen berhasil dikirim. Terima kasih, ' + nama + '!')}<button class="btn" id="bk2">Kembali ke menu</button></div>`; document.getElementById('bk2').onclick = () => go('home'); }
+      else { out.innerHTML = msg('err', r.error || 'Gagal mengirim.'); btn.disabled = false; }
+    } catch (e) { out.innerHTML = msg('err', 'Koneksi bermasalah. Periksa internet Anda lalu coba lagi.'); btn.disabled = false; }
+  };
+}
+
+/* ───────── feedback ───────── */
+function scale(name) {
+  return `<div class="scale">${[1,2,3,4,5].map(n => `<label><input type="radio" name="${name}" value="${n}"><span>${n}</span></label>`).join('')}</div>`;
+}
+function renderFeedback() {
+  const j = cur();
+  document.getElementById('sub').textContent = 'Feedback - ' + j.judul;
+  if (!j.feedback_open) { app.innerHTML = `<div class="card">${msg('info', 'Feedback pelatihan ini sudah ditutup.')}<button class="back" id="bk">Kembali</button></div>`; document.getElementById('bk').onclick = () => go('home'); return; }
+  const prog = DATA.eval.program, trn = DATA.eval.pengajar;
+  let h = `<div class="card"><button class="back" id="bk">&larr; Kembali</button>
+    <label for="nrp">NRP</label><input id="nrp" type="tel" inputmode="numeric" autocomplete="off">
+    <label for="nama">Nama Lengkap</label><input id="nama" type="text" autocomplete="name">
+    <div class="hint">Skala 1 (sangat kurang) sampai 5 (sangat baik)</div>
+    <h3 style="margin:18px 0 0">Evaluasi Program Pelatihan</h3>`;
+  prog.forEach((a, i) => { h += `<div class="q">${esc(a)}</div>${scale('p' + i)}`; });
+  (j.pengajar || []).forEach((nm, pi) => {
+    h += `<div class="trainer">Pengajar: ${esc(nm)}</div>`;
+    trn.forEach((a, i) => { h += `<div class="q">${esc(a)}</div>${scale('t' + pi + '_' + i)}`; });
+  });
+  h += `<button class="btn" id="send">KIRIM FEEDBACK</button><div id="out"></div></div>`;
+  app.innerHTML = h;
+  document.getElementById('bk').onclick = () => go('home');
+  const val = n => { const c = document.querySelector(`input[name="${n}"]:checked`); return c ? Number(c.value) : null; };
+  document.getElementById('send').onclick = async () => {
+    const out = document.getElementById('out'), btn = document.getElementById('send');
+    const nrp = document.getElementById('nrp').value.trim(), nama = document.getElementById('nama').value.trim();
+    if (!nrp || !nama) { out.innerHTML = msg('err', 'NRP dan Nama wajib diisi.'); return; }
+    const rp = {}, rt = {}; let kosong = false;
+    prog.forEach((a, i) => { const v = val('p' + i); if (v === null) kosong = true; rp[a] = v; });
+    (j.pengajar || []).forEach((nm, pi) => { rt[nm] = {}; trn.forEach((a, i) => { const v = val('t' + pi + '_' + i); if (v === null) kosong = true; rt[nm][a] = v; }); });
+    if (kosong) { out.innerHTML = msg('err', 'Mohon lengkapi seluruh penilaian sebelum mengirim.'); return; }
+    btn.disabled = true; out.innerHTML = msg('info', 'Mengirim…');
+    try {
+      const r = await apiPost({ action: 'feedback', jadwal_id: String(jadwalId), nrp, nama, rating_program: rp, rating_pengajar: rt });
+      if (r.ok) { app.innerHTML = `<div class="card">${msg('ok', 'Terima kasih! Feedback Anda berhasil dikirim.')}<button class="btn" id="bk2">Kembali ke menu</button></div>`; document.getElementById('bk2').onclick = () => go('home'); }
+      else { out.innerHTML = msg('err', r.error || 'Gagal mengirim.'); btn.disabled = false; }
+    } catch (e) { out.innerHTML = msg('err', 'Koneksi bermasalah. Periksa internet Anda lalu coba lagi.'); btn.disabled = false; }
+  };
+}
+
+/* ───────── cek agenda ───────── */
+function renderAgenda() {
+  document.getElementById('sub').textContent = 'Cek Agenda Training';
+  app.innerHTML = `<div class="card"><button class="back" id="bk">&larr; Kembali</button>
+    <label for="nrp">Masukkan NRP Anda</label><input id="nrp" type="tel" inputmode="numeric" autocomplete="off">
+    <button class="btn" id="cari">CEK AGENDA</button><div id="out"></div></div>`;
+  document.getElementById('bk').onclick = () => { jadwalId ? go('home') : go('home', ''); };
+  document.getElementById('cari').onclick = async () => {
+    const out = document.getElementById('out'), nrp = document.getElementById('nrp').value.trim();
+    if (!nrp) { out.innerHTML = msg('err', 'NRP wajib diisi.'); return; }
+    out.innerHTML = msg('info', 'Mencari…');
+    try {
+      const r = await apiGet({ action: 'agenda', nrp });
+      if (!r.ok) { out.innerHTML = msg('err', r.error || 'Gagal.'); return; }
+      const now = new Date().toISOString().slice(0, 7);
+      const list = r.agenda.filter(a => a.bulan >= now).sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+      out.innerHTML = list.length
+        ? msg('ok', `Anda terdaftar di ${list.length} agenda training:`) + `<div style="overflow-x:auto"><table><tr><th>Tanggal</th><th>Training</th><th>Tempat</th></tr>${list.map(a => `<tr><td>${esc(a.tanggal)}<br><small>${esc(a.waktu)}</small></td><td>${esc(a.judul)}</td><td>${esc(a.tempat)}</td></tr>`).join('')}</table></div>`
+        : msg('info', 'Nama Anda belum ada di agenda training yang dipublikasikan.');
+    } catch (e) { out.innerHTML = msg('err', 'Koneksi bermasalah. Coba lagi.'); }
+  };
+}
+
+/* ───────── mulai ───────── */
+(async function init() {
+  if (API_URL.indexOf('GANTI_DENGAN') === 0) { app.innerHTML = `<div class="card">${msg('err', 'Halaman belum dikonfigurasi: isi API_URL di index.html.')}</div>`; return; }
+  try {
+    const r = await apiGet({ action: 'jadwal' });
+    if (!r.ok) throw new Error(r.error);
+    DATA = r;
+    if (!jadwalId && DATA.jadwal.length === 1) jadwalId = DATA.jadwal[0].id;
+    render();
+  } catch (e) { app.innerHTML = `<div class="card">${msg('err', 'Tidak dapat memuat data. Periksa koneksi internet Anda lalu muat ulang halaman.')}</div>`; }
+})();
+</script>
+</body>
+</html>
