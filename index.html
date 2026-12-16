@@ -118,7 +118,8 @@ function renderHome() {
       <a class="tile ${j.pre_open ? '' : 'off'}" href="#" data-m="pre">Pre Test<small>${j.pre_open ? 'Kerjakan soal' : 'Ditutup'}</small></a>
       <a class="tile ${j.post_open ? '' : 'off'}" href="#" data-m="post">Post Test<small>${j.post_open ? 'Kerjakan soal' : 'Ditutup'}</small></a>` : ''}
     </div>
-    </div>`;
+    ${menuAgendaBtn()}</div>`;
+  bindAgendaBtn();
   app.querySelectorAll('[data-m]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.m); });
 }
 
