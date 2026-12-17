@@ -66,7 +66,7 @@
 
 <script>
 /* ═══════ PENGATURAN: ganti dengan URL Web App Apps Script Anda (yang berakhiran /exec) ═══════ */
-const API_URL = "https://script.google.com/macros/s/AKfycbz2f9kx1lCcaxwugJuzexxm86fXQpVpE0ntxeRe4ZiebWo6finSc6qpzqzfQ3qc4eK2Pw/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbza_xwG-QHv2yJ-0V1OH9XwKMXNeuiOpoLPkiQ0Vh0p9YGkwDIohT16LIVH_NydDjGOyw/exec";
 
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
@@ -74,7 +74,7 @@ let DATA = { jadwal: [], eval: { program: [], pengajar: [] }, updated_at: '' };
 let jadwalId = params.get('j') || '';
 let mode = params.get('m') || 'home';
 // dibuka dari QR: hanya tampilkan isi QR tersebut, tanpa menu lain
-if (['absen', 'feedback', 'pre', 'post'].includes(mode)) document.body.classList.add('qr');
+if (['absen', 'feedback', 'pre', 'post', 'acc'].includes(mode)) document.body.classList.add('qr');
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const cur = () => DATA.jadwal.find(j => j.id === String(jadwalId));
@@ -97,6 +97,7 @@ const msg = (kls, t) => `<div class="msg ${kls}">${esc(t)}</div>`;
 
 /* ───────── layar ───────── */
 function render() {
+  if (mode === 'acc') return renderAcc();
   if (!DATA.jadwal.length && mode !== 'agenda') { app.innerHTML = `<div class="card">${jadwalId ? 'Pelatihan pada QR ini tidak ditemukan.' : 'Silakan scan QR pelatihan Anda.'}${jadwalId ? '' : menuAgendaBtn()}</div>`; bindAgendaBtn(); return; }
   if (mode === 'agenda') return renderAgenda();
   if (mode === 'absen') return renderAbsen();
@@ -255,6 +256,45 @@ function renderFeedback() {
       else { out.innerHTML = msg('err', r.error || 'Gagal mengirim.'); btn.disabled = false; }
     } catch (e) { out.innerHTML = msg('err', 'Koneksi bermasalah. Periksa internet Anda lalu coba lagi.'); btn.disabled = false; }
   };
+}
+
+/* ───────── ACC booking ruang (link dari WA) ───────── */
+async function renderAcc() {
+  document.getElementById('sub').textContent = 'Persetujuan Booking Ruang';
+  const id = params.get('b') || '', t = params.get('t') || '';
+  app.innerHTML = `<div class="card">${msg('info', 'Memuat data booking…')}</div>`;
+  let r;
+  try { r = await apiGet({ action: 'booking', id, t }); }
+  catch (e) { app.innerHTML = `<div class="card">${msg('err', 'Koneksi bermasalah. Periksa internet Anda lalu muat ulang halaman.')}</div>`; return; }
+  if (!r.ok) { app.innerHTML = `<div class="card">${msg('err', r.error || 'Link tidak valid.')}</div>`; return; }
+  const b = r.booking, label = { APPROVED: 'DISETUJUI', REJECTED: 'DITOLAK' };
+  const info = `<b>${esc(b.judul)}</b>
+    <table><tr><td>Ruangan</td><td>${esc(b.ruangan)}</td></tr>
+    <tr><td>Tanggal</td><td>${esc(b.tanggal)}</td></tr>
+    <tr><td>Jam</td><td>${esc(b.waktu_mulai)} - ${esc(b.waktu_selesai)}</td></tr>
+    <tr><td>Peserta</td><td>${esc(b.jumlah)} orang</td></tr>
+    <tr><td>Pemohon</td><td>${esc(b.pemohon)}</td></tr>
+    ${b.keperluan ? `<tr><td>Keperluan</td><td>${esc(b.keperluan)}</td></tr>` : ''}</table>`;
+  if (b.status !== 'PENDING') {
+    app.innerHTML = `<div class="card">${info}${msg(b.status === 'APPROVED' ? 'ok' : 'err', 'Booking ini sudah ' + (label[b.status] || b.status) + (b.catatan ? '. Catatan: ' + b.catatan : '.'))}</div>`;
+    return;
+  }
+  app.innerHTML = `<div class="card">${info}
+    <label for="cat">Catatan (opsional)</label><input id="cat" type="text" maxlength="300">
+    <button class="btn" id="ya">SETUJUI</button>
+    <button class="btn sec" id="tolak">TOLAK</button><div id="out"></div></div>`;
+  const kirim = async status => {
+    const out = document.getElementById('out'), btns = [document.getElementById('ya'), document.getElementById('tolak')];
+    if (status === 'REJECTED' && !confirm('Tolak booking ini?')) return;
+    btns.forEach(x => x.disabled = true); out.innerHTML = msg('info', 'Mengirim…');
+    try {
+      const h = await apiPost({ action: 'booking_acc', id, t, status, catatan: document.getElementById('cat').value.trim() });
+      if (h.ok) { app.innerHTML = `<div class="card">${info}${msg(status === 'APPROVED' ? 'ok' : 'err', 'Booking berhasil ' + label[status] + '. Terima kasih.')}</div>`; }
+      else { out.innerHTML = msg('err', h.error || 'Gagal mengirim.'); btns.forEach(x => x.disabled = false); }
+    } catch (e) { out.innerHTML = msg('err', 'Koneksi bermasalah. Coba lagi.'); btns.forEach(x => x.disabled = false); }
+  };
+  document.getElementById('ya').onclick = () => kirim('APPROVED');
+  document.getElementById('tolak').onclick = () => kirim('REJECTED');
 }
 
 /* ───────── cek agenda ───────── */
