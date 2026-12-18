@@ -73,8 +73,10 @@ const params = new URLSearchParams(location.search);
 let DATA = { jadwal: [], eval: { program: [], pengajar: [] }, updated_at: '' };
 let jadwalId = params.get('j') || '';
 let mode = params.get('m') || 'home';
+const rapatId = params.get('r') || '';
+let RAPAT = null;
 // dibuka dari QR: hanya tampilkan isi QR tersebut, tanpa menu lain
-if (['absen', 'feedback', 'pre', 'post', 'acc'].includes(mode)) document.body.classList.add('qr');
+if (['absen', 'feedback', 'pre', 'post', 'acc', 'rapat'].includes(mode)) document.body.classList.add('qr');
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const cur = () => DATA.jadwal.find(j => j.id === String(jadwalId));
@@ -98,6 +100,7 @@ const msg = (kls, t) => `<div class="msg ${kls}">${esc(t)}</div>`;
 /* ───────── layar ───────── */
 function render() {
   if (mode === 'acc') return renderAcc();
+  if (mode === 'rapat') return renderRapat();
   if (!DATA.jadwal.length && mode !== 'agenda') { app.innerHTML = `<div class="card">${jadwalId ? 'Pelatihan pada QR ini tidak ditemukan.' : 'Silakan scan QR pelatihan Anda.'}${jadwalId ? '' : menuAgendaBtn()}</div>`; bindAgendaBtn(); return; }
   if (mode === 'agenda') return renderAgenda();
   if (mode === 'absen') return renderAbsen();
@@ -181,8 +184,8 @@ function renderUjian(jenis) {
 
   const proses = (t, r = DATA) => {
     if (t && t.soal) return tampil(t.soal);
-    kotak.innerHTML = msg('err', (t && t.error) || (r.versi === 'v6' ? 'Soal tidak terkirim. Muat ulang halaman.'
-      : r.error || `Soal tidak terkirim. Apps Script yang aktif versi ${r.versi || 'lama'}, seharusnya v6 (Deploy > Manage deployments > New version).`));
+    kotak.innerHTML = msg('err', (t && t.error) || ((r.versi === 'v6' || r.versi === 'v7') ? 'Soal tidak terkirim. Muat ulang halaman.'
+      : r.error || `Soal tidak terkirim. Apps Script yang aktif versi ${r.versi || 'lama'}, seharusnya v7 (Deploy > Manage deployments > New version).`));
   };
   // soal biasanya sudah ikut terkirim saat halaman dibuka; ambil lagi hanya jika masuk dari menu
   if (DATA.soal_tes && DATA.soal_tes.jenis === jenis) return proses(DATA.soal_tes);
@@ -297,6 +300,37 @@ async function renderAcc() {
   document.getElementById('tolak').onclick = () => kirim('REJECTED');
 }
 
+/* ───────── absen rapat (meeting) ───────── */
+function renderRapat() {
+  const R = RAPAT;
+  document.getElementById('sub').textContent = 'Absensi Rapat';
+  if (!R) { app.innerHTML = `<div class="card">${msg('err', 'Rapat pada QR ini tidak ditemukan.')}</div>`; return; }
+  const info = `<b>${esc(R.topik)}</b><div class="hint">${esc(R.tanggal)}${R.waktu ? ' • ' + esc(R.waktu) : ''}${R.lokasi ? ' • ' + esc(R.lokasi) : ''}</div>`;
+  if (!R.absen_open) { app.innerHTML = `<div class="card">${info}${msg('info', 'Absensi rapat ini belum dibuka atau sudah ditutup.')}</div>`; return; }
+  app.innerHTML = `<div class="card">${info}
+    <label for="nama">Nama Lengkap</label><input id="nama" type="text" autocomplete="name">
+    <label for="unit">Unit/Departemen</label><input id="unit" type="text" placeholder="Contoh: Ward 6">
+    <label>Tanda Tangan</label><canvas id="pad" width="300" height="160"></canvas>
+    <button class="btn sec" id="clr" style="margin-top:8px">Hapus tanda tangan</button>
+    <div class="hint">Jika terpotong, putar HP ke mode landscape.</div>
+    <button class="btn" id="send">KIRIM ABSEN</button><div id="out"></div></div>`;
+  const ttd = pasangTtd();
+  document.getElementById('send').onclick = async () => {
+    const out = document.getElementById('out'), btn = document.getElementById('send');
+    const nama = document.getElementById('nama').value.trim(), unit = document.getElementById('unit').value.trim();
+    if (!nama || !unit) { out.innerHTML = msg('err', 'Nama dan Unit wajib diisi.'); return; }
+    if (!ttd.terisi()) { out.innerHTML = msg('err', 'Mohon bubuhkan tanda tangan terlebih dahulu.'); return; }
+    btn.disabled = true; out.innerHTML = msg('info', 'Mengirim…');
+    try {
+      const r = await apiPost({ action: 'absen_rapat', rapat_id: String(rapatId), nama, unit, ttd_png: ttd.png() });
+      if (r.ok) {
+        app.innerHTML = `<div class="card">${info}${msg('ok', 'Absen berhasil dikirim. Terima kasih, ' + nama + '!')}<button class="btn sec" id="lagi">Isi absensi untuk peserta lain</button></div>`;
+        document.getElementById('lagi').onclick = renderRapat;
+      } else { out.innerHTML = msg('err', r.error || 'Gagal mengirim.'); btn.disabled = false; }
+    } catch (e) { out.innerHTML = msg('err', 'Koneksi bermasalah. Periksa internet Anda lalu coba lagi.'); btn.disabled = false; }
+  };
+}
+
 /* ───────── cek agenda ───────── */
 function renderAgenda() {
   document.getElementById('sub').textContent = 'Cek Agenda Training';
@@ -323,6 +357,17 @@ function renderAgenda() {
 /* ───────── mulai ───────── */
 (async function init() {
   if (API_URL.indexOf('GANTI_DENGAN') === 0) { app.innerHTML = `<div class="card">${msg('err', 'Halaman belum dikonfigurasi: isi API_URL di index.html.')}</div>`; return; }
+  if (mode === 'rapat') {
+    document.title = 'Meeting Peserta - RSPI Bintaro Jaya';
+    document.querySelector('header h1').textContent = 'Meeting RSPI Bintaro Jaya';
+    document.getElementById('sub').textContent = 'Absensi rapat';
+    try {
+      const r = await apiGet({ action: 'rapat', r: rapatId });
+      if (!r.ok) { app.innerHTML = `<div class="card">${msg('err', r.error === 'action tidak dikenal' ? 'Apps Script belum diperbarui ke v7 (Deploy > Manage deployments > New version).' : (r.error || 'Rapat tidak ditemukan.'))}</div>`; return; }
+      RAPAT = r.rapat; render();
+    } catch (e) { app.innerHTML = `<div class="card">${msg('err', 'Tidak dapat memuat data. Periksa koneksi internet Anda lalu muat ulang halaman.')}</div>`; }
+    return;
+  }
   try {
     const r = await apiGet(paramJadwal());
     if (!r.ok) throw new Error(r.error);
